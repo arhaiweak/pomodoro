@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>番茄时钟</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            text-align: center;
+            padding: 3rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            max-width: 600px;
+            width: 90%;
+        }
+
+        h1 {
+            font-size: 3rem;
+            margin-bottom: 2rem;
+            font-weight: 700;
+        }
+
+        .timer {
+            font-size: 5rem;
+            font-weight: 300;
+            margin: 2rem 0;
+            font-variant-numeric: tabular-nums;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .status {
+            font-size: 1.5rem;
+            margin: 1rem 0;
+            opacity: 0.9;
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-top: 2rem;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 1rem 2rem;
+            font-size: 1.1rem;
+            border: none;
+            border-radius: 50px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            min-width: 120px;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .session-info {
+            margin: 2rem 0;
+            padding: 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+
+        .session-count {
+            font-size: 1.2rem;
+            margin-top: 0.5rem;
+        }
+
+        @media (max-width: 600px) {
+            .timer {
+                font-size: 3.5rem;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            button {
+                padding: 0.8rem 1.5rem;
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🍅 番茄时钟</h1>
+        <div class="timer" id="timer">25:00</div>
+        <div class="status" id="status">准备开始</div>
+
+        <div class="session-info">
+            <div>今日番茄数: <span id="todayCount">0</span></div>
+            <div class="session-count">连续完成: <span id="streakCount">0</span> 个</div>
+        </div>
+
+        <div class="controls">
+            <button id="startBtn">开始</button>
+            <button id="pauseBtn">暂停</button>
+            <button id="resetBtn">重置</button>
+        </div>
+
+        <div style="margin-top: 2rem; opacity: 0.7;">
+            <p>快捷键：空格键开始/暂停</p>
+        </div>
+    </div>
+
+    <script>
+        // Timer configuration
+        const WORK_TIME = 25 * 60; // 25 minutes
+        const BREAK_TIME = 5 * 60; // 5 minutes
+        const LONG_BREAK_TIME = 15 * 60; // 15 minutes
+
+        // Timer state
+        let timeLeft = WORK_TIME;
+        let timerInterval = null;
+        let isRunning = false;
+        let isBreak = false;
+        let sessionCount = 0;
+        let streakCount = 0;
+        let lastSessionDate = null;
+
+        // DOM elements
+        const timerElement = document.getElementById('timer');
+        const statusElement = document.getElementById('status');
+        const startBtn = document.getElementById('startBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const todayCountElement = document.getElementById('todayCount');
+        const streakCountElement = document.getElementById('streakCount');
+
+        // Load data from localStorage
+        function loadData() {
+            const saved = localStorage.getItem('pomodoro-data');
+            if (saved) {
+                const data = JSON.parse(saved);
+                sessionCount = data.sessionCount || 0;
+                streakCount = data.streakCount || 0;
+                lastSessionDate = data.lastSessionDate;
+                updateCounters();
+            }
+        }
+
+        // Save data to localStorage
+        function saveData() {
+            const data = {
+                sessionCount,
+                streakCount,
+                lastSessionDate
+            };
+            localStorage.setItem('pomodoro-data', JSON.stringify(data));
+        }
+
+        // Update counter displays
+        function updateCounters() {
+            todayCountElement.textContent = sessionCount;
+            streakCountElement.textContent = streakCount;
+        }
+
+        // Update timer display
+        function updateTimer() {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerElement.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        // Start timer
+        function startTimer() {
+            if (!isRunning) {
+                isRunning = true;
+                statusElement.textContent = isBreak ? '休息中...' : '专注中...';
+
+                timerInterval = setInterval(() => {
+                    timeLeft--;
+                    updateTimer();
+
+                    if (timeLeft <= 0) {
+                        clearInterval(timerInterval);
+                        isRunning = false;
+
+                        if (isBreak) {
+                            // Break ended
+                            alert('休息结束！准备开始新的工作时段。');
+                            timeLeft = WORK_TIME;
+                            isBreak = false;
+                            statusElement.textContent = '准备开始';
+                        } else {
+                            // Work session ended
+                            sessionCount++;
+
+                            // Check if it's a new day
+                            const today = new Date().toDateString();
+                            if (lastSessionDate !== today) {
+                                // Reset streak if new day
+                                if (streakCount > 0) {
+                                    // Keep streak if session was completed today
+                                    const yesterday = new Date();
+                                    yesterday.setDate(yesterday.getDate() - 1);
+                                    if (lastSessionDate === yesterday.toDateString()) {
+                                        streakCount++;
+                                    } else {
+                                        streakCount = 1;
+                                    }
+                                } else {
+                                    streakCount = 1;
+                                }
+                            } else {
+                                streakCount++;
+                            }
+
+                            lastSessionDate = today;
+                            saveData();
+                            updateCounters();
+
+                            alert(`工作完成！第 ${sessionCount} 个番茄钟已完成！`);
+
+                            // Choose break type
+                            if (sessionCount % 4 === 0) {
+                                timeLeft = LONG_BREAK_TIME;
+                                alert('恭喜！完成4个番茄钟，享受15分钟长休息！');
+                            } else {
+                                timeLeft = BREAK_TIME;
+                            }
+
+                            isBreak = true;
+                            statusElement.textContent = '休息中...';
+                        }
+                        updateTimer();
+                    }
+                }, 1000);
+            }
+        }
+
+        // Pause timer
+        function pauseTimer() {
+            if (isRunning) {
+                clearInterval(timerInterval);
+                isRunning = false;
+                statusElement.textContent = '已暂停';
+            }
+        }
+
+        // Reset timer
+        function resetTimer() {
+            clearInterval(timerInterval);
+            isRunning = false;
+            timeLeft = WORK_TIME;
+            isBreak = false;
+            statusElement.textContent = '准备开始';
+            updateTimer();
+        }
+
+        // Event listeners
+        startBtn.addEventListener('click', startTimer);
+        pauseBtn.addEventListener('click', pauseTimer);
+        resetBtn.addEventListener('click', resetTimer);
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !e.target.matches('input, textarea')) {
+                e.preventDefault();
+                if (isRunning) {
+                    pauseTimer();
+                } else {
+                    startTimer();
+                }
+            }
+        });
+
+        // Initialize
+        loadData();
+        updateTimer();
+
+        // Play sound notification (using Web Audio API)
+        function playNotification() {
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            oscillator.frequency.value = 800;
+            oscillator.type = 'sine';
+
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.5);
+        }
+
+        // Override alert to play sound
+        const originalAlert = window.alert;
+        window.alert = function(message) {
+            playNotification();
+            originalAlert(message);
+        };
+    </script>
+</body>
+</html>
